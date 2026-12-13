@@ -302,15 +302,15 @@ impl Dataset {
             } else {
                 line
             };
-            if line.trim().is_empty() {
-                continue;
-            }
             let error = |message: String| ImportError::new(Some(line_number), message);
             if line.len() > limits.max_line_bytes {
                 return Err(error(format!(
                     "Line exceeds the {} byte limit.",
                     limits.max_line_bytes
                 )));
+            }
+            if line.trim().is_empty() {
+                continue;
             }
             if events.len() >= limits.max_events || events.len() >= u32::MAX as usize {
                 return Err(error(format!(
@@ -889,6 +889,26 @@ mod tests {
                 "unexpected acceptance: {line}"
             );
         }
+    }
+
+    #[test]
+    fn whitespace_lines_respect_the_byte_limit_and_preserve_line_numbers() {
+        let record = r#"{"ts":1,"msg":"ok"}"#;
+        let limits = ImportLimits {
+            max_line_bytes: record.len(),
+            ..ImportLimits::default()
+        };
+        let at_limit = " ".repeat(record.len());
+        let input = format!("{record}\n{at_limit}\n{record}");
+        let dataset = Dataset::import_jsonl_with_limits(&input, limits).unwrap();
+        assert_eq!(dataset.len(), 2);
+
+        let input = format!("{record}\n{at_limit} \n{record}");
+        let error = Dataset::import_jsonl_with_limits(&input, limits)
+            .err()
+            .expect("oversized whitespace line must fail");
+        assert_eq!(error.line, Some(2));
+        assert!(error.message.contains("Line exceeds"));
     }
 
     #[test]
