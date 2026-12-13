@@ -52,7 +52,7 @@ See [validation results, methodology, and limitations](VALIDATION.md).
 
 ## Run locally
 
-Install Rust through `rustup`, plus Node.js 22 or newer and npm.
+Install Rust through `rustup`, plus Node.js 22.19.0 or newer and npm.
 The repository pins its Rust toolchain and dependency lockfiles.
 
 ```sh
