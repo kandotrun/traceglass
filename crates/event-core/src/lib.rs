@@ -799,6 +799,24 @@ mod tests {
     }
 
     #[test]
+    fn search_matches_exact_unicode_but_excludes_trace_ids_and_extra_fields() {
+        let dataset = Dataset::import_jsonl(
+            r#"{"timestamp_ms":1,"message":"東京 Retry","service":"worker","level":"warn"}
+{"timestamp_ms":2,"message":"Retry","service":"worker","level":"warn","traceId":"東京"}
+{"timestamp_ms":3,"message":"Retry","service":"worker","level":"warn","payload":{"city":"東京"}}"#,
+        )
+        .unwrap();
+        let result = dataset.query(&Query {
+            text: "東京 RETRY WORKER warn",
+            ..Query::default()
+        });
+        assert_eq!(result.indices, [0]);
+        assert_eq!(result.histogram.iter().sum::<u32>(), 1);
+        assert_eq!(dataset.details(1).unwrap()["traceId"], "東京");
+        assert_eq!(dataset.details(2).unwrap()["payload"]["city"], "東京");
+    }
+
+    #[test]
     fn inclusive_time_bounds_and_histogram_endpoints() {
         let dataset = imported();
         let result = dataset.query(&Query::default());
