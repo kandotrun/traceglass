@@ -326,6 +326,11 @@ impl Dataset {
                 .as_object()
                 .ok_or_else(|| error("Each line must be a JSON object.".to_owned()))?;
             let field = |aliases: &[&str]| aliases.iter().find_map(|name| object.get(*name));
+            let optional_field = |aliases: &[&str]| {
+                aliases
+                    .iter()
+                    .find_map(|name| object.get(*name).filter(|value| !value.is_null()))
+            };
             let timestamp_value = field(&["timestamp_ms", "timestamp", "ts", "time"])
                 .ok_or_else(|| error("Missing timestamp_ms (epoch milliseconds).".to_owned()))?;
             let timestamp_ms = match timestamp_value {
@@ -348,13 +353,13 @@ impl Dataset {
                     limits.max_message_bytes
                 )));
             }
-            let level = match field(&["level", "severity"]) {
+            let level = match optional_field(&["level", "severity"]) {
                 None => Level::Info,
                 Some(value) => value.as_str().and_then(Level::parse).ok_or_else(|| {
                     error("Level must be DEBUG, INFO, WARN, WARNING, or ERROR.".to_owned())
                 })?,
             };
-            let service_name = match field(&["service", "source"]) {
+            let service_name = match optional_field(&["service", "source"]) {
                 None => "imported",
                 Some(value) => value
                     .as_str()
@@ -366,7 +371,7 @@ impl Dataset {
                     limits.max_service_bytes
                 )));
             }
-            let duration_ms = match field(&["duration_ms", "duration"]) {
+            let duration_ms = match optional_field(&["duration_ms", "duration"]) {
                 None => 0,
                 Some(value) => value
                     .as_u64()
@@ -378,7 +383,7 @@ impl Dataset {
                         )
                     })?,
             };
-            let trace_id = match field(&["trace_id", "traceId"]) {
+            let trace_id = match optional_field(&["trace_id", "traceId"]) {
                 None => events.len() as u32,
                 Some(Value::String(value)) => stable_string_id(value),
                 Some(value) => value
@@ -678,7 +683,7 @@ fn parse_rfc3339_ms(value: &str) -> Option<u64> {
     if bytes.len() < 20
         || bytes.get(4) != Some(&b'-')
         || bytes.get(7) != Some(&b'-')
-        || !matches!(bytes.get(10), Some(b'T' | b't'))
+        || !matches!(bytes.get(10), Some(b'T' | b't' | b' '))
         || bytes.get(13) != Some(&b':')
         || bytes.get(16) != Some(&b':')
     {
@@ -884,6 +889,29 @@ mod tests {
     }
 
     #[test]
+    fn import_treats_null_optional_fields_as_absent_and_falls_back_to_aliases() {
+        let dataset = Dataset::import_jsonl(
+            "{\"ts\":\"1970-01-01 00:00:01Z\",\"msg\":\"defaults\",\"level\":null,\"service\":null,\"duration_ms\":null,\"trace_id\":null}\n\
+             {\"ts\":2000,\"msg\":\"fallback\",\"level\":null,\"severity\":\"error\",\"service\":null,\"source\":\"api\",\"duration_ms\":null,\"duration\":75,\"trace_id\":null,\"traceId\":99}\n",
+        )
+        .unwrap();
+        assert_eq!(dataset.len(), 2);
+        let first = dataset.display(0).unwrap();
+        assert_eq!(first.timestamp_ms, 1000);
+        assert_eq!(first.level, Level::Info);
+        assert_eq!(first.service, "imported");
+        assert_eq!(first.duration_ms, 0);
+        assert_eq!(first.trace_id, 0);
+
+        let second = dataset.display(1).unwrap();
+        assert_eq!(second.timestamp_ms, 2000);
+        assert_eq!(second.level, Level::Error);
+        assert_eq!(second.service, "api");
+        assert_eq!(second.duration_ms, 75);
+        assert_eq!(second.trace_id, 99);
+    }
+
+    #[test]
     fn import_reports_physical_line_and_rejects_invalid_values() {
         let error = Dataset::import_jsonl("\n{\"timestamp_ms\":0,\"message\":\"ok\"}\nnot-json")
             .unwrap_err();
@@ -965,6 +993,8 @@ mod tests {
     #[test]
     fn rfc3339_handles_offsets_fractions_and_calendar_validation() {
         assert_eq!(parse_rfc3339_ms("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_rfc3339_ms("1970-01-01 00:00:00Z"), Some(0));
+        assert_eq!(parse_rfc3339_ms("1970-01-01 09:30:00.25+09:30"), Some(250));
         assert_eq!(parse_rfc3339_ms("1970-01-01T00:00:00.1Z"), Some(100));
         assert_eq!(parse_rfc3339_ms("1970-01-01T00:00:00.123999Z"), Some(123));
         assert_eq!(parse_rfc3339_ms("1970-01-01T09:30:00+09:30"), Some(0));
