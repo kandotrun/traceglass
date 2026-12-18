@@ -958,6 +958,30 @@ mod tests {
     }
 
     #[test]
+    fn import_limits_count_decoded_utf8_bytes_for_aliases() {
+        let limits = ImportLimits {
+            max_message_bytes: 4,
+            max_service_bytes: 3,
+            ..ImportLimits::default()
+        };
+        let valid = r#"{"ts":1,"msg":"\ud83d\ude80","source":"東"}"#;
+        let data = Dataset::import_jsonl_with_limits(valid, limits).unwrap();
+        assert_eq!(data.message(0), Some("🚀"));
+
+        for (line, field) in [
+            (r#"{"ts":2,"msg":"🚀a","source":"東"}"#, "Message"),
+            (r#"{"ts":2,"msg":"🚀","source":"東a"}"#, "Service"),
+        ] {
+            let input = format!("{valid}\r\n\r\n{line}");
+            let error = Dataset::import_jsonl_with_limits(&input, limits)
+                .err()
+                .expect("one extra byte should exceed the limit");
+            assert_eq!(error.line, Some(3));
+            assert!(error.message.starts_with(field));
+        }
+    }
+
+    #[test]
     fn import_limits_are_enforced_before_accepting_data() {
         let line = r#"{"timestamp_ms":0,"message":"hello","service":"gateway"}"#;
         for limits in [
