@@ -854,6 +854,16 @@ mod tests {
     }
 
     #[test]
+    fn histogram_preserves_adjacent_bins_across_a_full_width_range() {
+        // Use an even span so the midpoint lies exactly on a bin boundary.
+        let last = u64::MAX - 1;
+        let middle = last / 2;
+        assert_eq!(histogram_bin(middle - 1, 0, last), HISTOGRAM_BINS / 2 - 1);
+        assert_eq!(histogram_bin(middle, 0, last), HISTOGRAM_BINS / 2);
+        assert_eq!(histogram_bin(last, 0, last), HISTOGRAM_BINS - 1);
+    }
+
+    #[test]
     fn empty_and_single_timestamp_are_well_defined() {
         for dataset in [Dataset::demo(0), Dataset::import_jsonl("\n \n").unwrap()] {
             assert!(dataset.is_empty());
