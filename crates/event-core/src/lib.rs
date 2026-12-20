@@ -325,8 +325,7 @@ impl Dataset {
             let object = original
                 .as_object()
                 .ok_or_else(|| error("Each line must be a JSON object.".to_owned()))?;
-            let field = |aliases: &[&str]| aliases.iter().find_map(|name| object.get(*name));
-            let optional_field = |aliases: &[&str]| {
+            let field = |aliases: &[&str]| {
                 aliases
                     .iter()
                     .find_map(|name| object.get(*name).filter(|value| !value.is_null()))
@@ -353,13 +352,13 @@ impl Dataset {
                     limits.max_message_bytes
                 )));
             }
-            let level = match optional_field(&["level", "severity"]) {
+            let level = match field(&["level", "severity"]) {
                 None => Level::Info,
                 Some(value) => value.as_str().and_then(Level::parse).ok_or_else(|| {
                     error("Level must be DEBUG, INFO, WARN, WARNING, or ERROR.".to_owned())
                 })?,
             };
-            let service_name = match optional_field(&["service", "source"]) {
+            let service_name = match field(&["service", "source"]) {
                 None => "imported",
                 Some(value) => value
                     .as_str()
@@ -371,7 +370,7 @@ impl Dataset {
                     limits.max_service_bytes
                 )));
             }
-            let duration_ms = match optional_field(&["duration_ms", "duration"]) {
+            let duration_ms = match field(&["duration_ms", "duration"]) {
                 None => 0,
                 Some(value) => value
                     .as_u64()
@@ -383,7 +382,7 @@ impl Dataset {
                         )
                     })?,
             };
-            let trace_id = match optional_field(&["trace_id", "traceId"]) {
+            let trace_id = match field(&["trace_id", "traceId"]) {
                 None => events.len() as u32,
                 Some(Value::String(value)) => stable_string_id(value),
                 Some(value) => value
@@ -919,6 +918,32 @@ mod tests {
         assert_eq!(second.service, "api");
         assert_eq!(second.duration_ms, 75);
         assert_eq!(second.trace_id, 99);
+    }
+
+    #[test]
+    fn import_falls_back_past_null_required_field_aliases_without_masking_invalid_values() {
+        let dataset = Dataset::import_jsonl(
+            "{\"timestamp_ms\":null,\"timestamp\":\"1970-01-01T00:00:03Z\",\"message\":null,\"msg\":\"fallback-ok\"}\n\
+             {\"timestamp_ms\":null,\"timestamp\":null,\"ts\":4000,\"message\":null,\"msg\":\"second-ok\"}\n",
+        )
+        .unwrap();
+        assert_eq!(dataset.len(), 2);
+        assert_eq!(dataset.event(0).unwrap().timestamp_ms, 3000);
+        assert_eq!(dataset.message(0), Some("fallback-ok"));
+        assert_eq!(dataset.event(1).unwrap().timestamp_ms, 4000);
+        assert_eq!(dataset.message(1), Some("second-ok"));
+
+        for invalid in [
+            r#"{"timestamp_ms":null,"timestamp":null,"message":"missing time"}"#,
+            r#"{"timestamp_ms":1000,"message":null,"msg":null}"#,
+            r#"{"timestamp_ms":"not-a-timestamp","ts":1000,"message":"bad first ts"}"#,
+            r#"{"timestamp_ms":1000,"message":42,"msg":"bad first msg"}"#,
+        ] {
+            assert!(
+                Dataset::import_jsonl(invalid).is_err(),
+                "unexpected acceptance: {invalid}"
+            );
+        }
     }
 
     #[test]
