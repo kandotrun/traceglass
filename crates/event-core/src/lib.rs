@@ -296,12 +296,6 @@ impl Dataset {
 
         for (line_index, line) in input.lines().enumerate() {
             let line_number = line_index + 1;
-            // A UTF-8 BOM is accepted only at the beginning of the file.
-            let line = if line_index == 0 {
-                line.trim_start_matches('\u{feff}')
-            } else {
-                line
-            };
             let error = |message: String| ImportError::new(Some(line_number), message);
             if line.len() > limits.max_line_bytes {
                 return Err(error(format!(
@@ -309,6 +303,12 @@ impl Dataset {
                     limits.max_line_bytes
                 )));
             }
+            // At most one UTF-8 BOM is accepted at the beginning of the file.
+            let line = if line_index == 0 {
+                line.strip_prefix('\u{feff}').unwrap_or(line)
+            } else {
+                line
+            };
             if line.trim().is_empty() {
                 continue;
             }
@@ -990,6 +990,37 @@ mod tests {
             .expect("oversized whitespace line must fail");
         assert_eq!(error.line, Some(2));
         assert!(error.message.contains("Line exceeds"));
+    }
+
+    #[test]
+    fn leading_bom_is_stripped_once_and_counted_against_max_line_bytes() {
+        let record = r#"{"ts":1,"msg":"ok"}"#;
+        let single_bom = format!("\u{feff}{record}");
+        let exact_limits = ImportLimits {
+            max_line_bytes: single_bom.len(),
+            ..ImportLimits::default()
+        };
+        let dataset = Dataset::import_jsonl_with_limits(&single_bom, exact_limits).unwrap();
+        assert_eq!(dataset.len(), 1);
+
+        // One byte tighter must fail because the BOM is part of the physical line length.
+        let tight_limits = ImportLimits {
+            max_line_bytes: record.len(),
+            ..ImportLimits::default()
+        };
+        let size_error = Dataset::import_jsonl_with_limits(&single_bom, tight_limits)
+            .err()
+            .expect("BOM bytes must count toward max_line_bytes");
+        assert_eq!(size_error.line, Some(1));
+        assert!(size_error.message.contains("Line exceeds"));
+
+        // Repeated leading BOMs must be rejected instead of silently stripped.
+        let double_bom = format!("\u{feff}\u{feff}{record}");
+        let parse_error = Dataset::import_jsonl(&double_bom)
+            .err()
+            .expect("multiple leading BOMs must fail");
+        assert_eq!(parse_error.line, Some(1));
+        assert!(parse_error.message.starts_with("Invalid JSON:"));
     }
 
     #[test]
