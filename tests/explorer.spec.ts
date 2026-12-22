@@ -24,7 +24,12 @@ test('real WASM boot, million-event search, filters and row inspection', async (
   await expect.poll(async () => (await snapshot(page)).level.toLowerCase()).toBe('error');
   expect((await snapshot(page)).first_rows.every((row: any) => row.level.toLowerCase() === 'error')).toBeTruthy();
   await page.locator('.event-row').first().click();
+  await expect(page.locator('.event-row').first()).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#text-detail')).toContainText('timeout');
+  await page.locator('#text-search').evaluate((input) => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }));
+  });
+  await expect(page.locator('#text-view')).toBeVisible();
   await page.getByLabel('Search messages, services and levels').fill('no-such-event-xyz');
   await expect(page.locator('#text-rows')).toContainText('No matching events');
   await page.getByRole('button', { name: 'Reset filters' }).click();

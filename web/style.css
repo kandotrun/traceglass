@@ -29,6 +29,7 @@ input,select{background:#f8f9fd;border:1px solid #ccd2e1;color:#20283e;border-ra
 .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:20px 0;font-size:13px}
 #text-summary{font-size:14px;font-weight:600}
 .event-row{display:block;width:100%;text-align:left;margin:5px 0;padding:10px 12px}
+.event-row.selected{background:#eef0fc;border-color:#5964d9}
 .event-row small{display:block;font-size:11px;color:#65728b;margin-bottom:4px}
 .event-row span{display:block;font-size:13px;overflow-wrap:anywhere}
 pre{background:#f4f6fb;border-radius:8px;padding:14px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
