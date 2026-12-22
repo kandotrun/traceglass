@@ -25,6 +25,7 @@ test('real WASM boot, million-event search, filters and row inspection', async (
   expect((await snapshot(page)).first_rows.every((row: any) => row.level.toLowerCase() === 'error')).toBeTruthy();
   await page.locator('.event-row').first().click();
   await expect(page.locator('.event-row').first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.event-row.selected small')).toHaveCSS('color', 'rgb(77, 88, 112)');
   await expect(page.locator('#text-detail')).toContainText('timeout');
   await page.locator('#text-search').evaluate((input) => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }));
@@ -53,6 +54,36 @@ test('local Japanese JSONL import is searchable and invalid import preserves dat
   await expect(page.locator('#toast')).toContainText(/line|JSON|invalid/i);
   expect((await snapshot(page)).total).toBe(5);
   expect(requests).toEqual([]);
+});
+
+test('switching to demo supersedes an in-flight JSONL import', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Text view', exact: true }).click();
+  await page.evaluate(() => {
+    const origText = File.prototype.text;
+    (window as any).__resolvePendingImport = null;
+    File.prototype.text = function () {
+      if (this.name === 'slow.jsonl') {
+        const self = this;
+        return new Promise((resolve) => {
+          (window as any).__resolvePendingImport = () => origText.call(self).then(resolve);
+        });
+      }
+      return origText.call(this);
+    };
+  });
+  await page.locator('#jsonl-file').setInputFiles({
+    name: 'slow.jsonl',
+    mimeType: 'application/x-ndjson',
+    buffer: Buffer.from('{"timestamp":1700000000000,"level":"info","service":"api","message":"late import","duration_ms":1}\n'),
+  });
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__resolvePendingImport === 'function')).toBe(true);
+  await page.getByRole('button', { name: '100k demo', exact: true }).click();
+  await expect.poll(async () => (await snapshot(page)).total).toBe(100000);
+  await page.evaluate(() => (window as any).__resolvePendingImport());
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+  expect((await snapshot(page)).total).toBe(100000);
+  await expect(page.locator('#toast')).toBeHidden();
 });
 
 test('compact viewport keeps accessible search and local controls usable', async ({ page }) => {

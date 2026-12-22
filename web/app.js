@@ -12,6 +12,7 @@ function toast(message) {
 }
 
 function apply(action, value = "") {
+  if (action === "demo") ++importRequestId;
   try {
     wasm.command(action, String(value));
     refresh(true);
