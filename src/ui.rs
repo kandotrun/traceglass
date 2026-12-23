@@ -175,6 +175,10 @@ impl Explorer {
             }
             "import" => {
                 let dataset = Dataset::import_jsonl(value).map_err(|error| error.to_string())?;
+                if dataset.is_empty() {
+                    // Keep the current dataset instead of replacing it with an empty one.
+                    return Err("No events found. The file is empty or contains only blank lines; each line needs one JSON object.".into());
+                }
                 self.replace_dataset(dataset, "Imported JSONL / local file".into(), window, cx);
             }
             "reset" => self.clear_filters(window, cx),
