@@ -84,6 +84,9 @@ duration, and trace ID are optional; extra fields remain available in the
 original JSON inspector. Records are stably sorted by timestamp and displayed
 in UTC.
 
+A file with no events (empty, or only blank lines) is rejected with a message,
+and the current dataset stays open.
+
 Limits are **32 MiB per file**, **1,000,000 events**, **256 KiB per line**,
 **16 KiB per message**, and **256 services**. An invalid import preserves the
 current dataset.

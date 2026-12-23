@@ -86,6 +86,20 @@ test('switching to demo supersedes an in-flight JSONL import', async ({ page }) 
   await expect(page.locator('#toast')).toBeHidden();
 });
 
+test('empty or blank-only JSONL import is rejected and preserves the current dataset', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Text view', exact: true }).click();
+  await page.locator('#jsonl-file').setInputFiles('web/sample.jsonl');
+  await expect.poll(async () => (await snapshot(page)).total).toBe(5);
+  for (const [name, content] of [['empty.jsonl', ''], ['blank.jsonl', '\n  \r\n\t\n']]) {
+    await page.locator('#toast').evaluate((toast: HTMLElement) => { toast.hidden = true; });
+    await page.locator('#jsonl-file').setInputFiles({ name, mimeType: 'application/x-ndjson', buffer: Buffer.from(content) });
+    await expect(page.locator('#toast')).toContainText('No events found');
+    await expect(page.locator('#toast')).not.toContainText('Opened');
+    expect((await snapshot(page)).total).toBe(5);
+  }
+});
+
 test('compact viewport keeps accessible search and local controls usable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page);
