@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 let wasm, raw, timer, lastVersion, lastSnapshot;
 let toastTimer;
+let importRequestId = 0;
 const startedAt = performance.now();
 
 function toast(message) {
@@ -11,6 +12,7 @@ function toast(message) {
 }
 
 function apply(action, value = "") {
+  if (action === "demo") ++importRequestId;
   try {
     wasm.command(action, String(value));
     refresh(true);
@@ -37,10 +39,14 @@ function refresh(force = false) {
   $("text-level").value = (state.level ?? "all").toLowerCase();
   $("text-slow").value = state.slow ? "on" : "off";
   const focusedPosition = document.activeElement?.closest(".event-row")?.dataset.position;
+  const selectedPosition = state.selected?.position;
   $("text-rows").replaceChildren();
   for (const [position, row] of (state.first_rows ?? []).entries()) {
     const button = document.createElement("button");
-    button.className = "event-row";
+    button.type = "button";
+    const isSelected = selectedPosition === position;
+    button.className = isSelected ? "event-row selected" : "event-row";
+    button.setAttribute("aria-pressed", String(isSelected));
     button.dataset.position = String(position);
     const meta = document.createElement("small");
     meta.textContent = `${row.timestamp_utc ?? row.timestamp_ms} · ${row.service} · ${row.level} · ${row.duration_ms} ms`;
@@ -79,25 +85,38 @@ $("text-reset").addEventListener("click", () => {
 document.querySelectorAll("[data-demo]").forEach(button => button.addEventListener("click", () => apply("demo", button.dataset.demo)));
 $("text-import").addEventListener("click", () => $("jsonl-file").click());
 $("jsonl-file").addEventListener("change", async (event) => {
-  const file = event.target.files?.[0];
+  const input = event.target;
+  const file = input.files?.[0];
+  input.value = "";
   if (!file) return;
+  const requestId = ++importRequestId;
   try {
     if (file.size > 32 * 1024 * 1024) throw new Error("This file is larger than 32 MiB. Choose a smaller JSONL file.");
     const text = await file.text();
+    if (requestId !== importRequestId) return;
     if (apply("import", text)) toast(`Opened ${file.name} locally. No file data was uploaded.`);
-  } catch (error) { toast(String(error)); }
-  event.target.value = "";
+  } catch (error) {
+    if (requestId !== importRequestId) return;
+    toast(String(error));
+  }
 });
 
-// Keep the standard HTML controls out of the canvas's keyboard/pointer handling.
-for (const type of ["keydown","keyup","pointerdown","pointerup"]) {
+function isEscapeKey(event) {
+  return event.key === "Escape" && !event.isComposing && event.keyCode !== 229;
+}
+
+// Keep the standard HTML controls out of the canvas's keyboard/pointer/wheel handling.
+for (const type of ["keydown", "keyup", "pointerdown", "pointerup", "wheel"]) {
   $("text-view").addEventListener(type, (event) => {
-    if (type === "keydown" && event.key === "Escape") toggleText(false);
+    if (type === "keydown" && isEscapeKey(event)) toggleText(false);
     event.stopPropagation();
   });
 }
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !$("text-view").hidden) toggleText(false);
+  if (isEscapeKey(event) && !$("text-view").hidden) {
+    toggleText(false);
+    event.stopPropagation();
+  }
 });
 
 // A bounded diagnostic interface: it reflects actual Rust state and executes the
